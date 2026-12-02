@@ -20,6 +20,10 @@ Set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL=http://localhost:4000/api/v1` 
 
 The home hero and vehicle photography use local photos from `public/`; vehicle-card fallbacks are matched by make and model in `src/lib/vehicleImages.ts`.
 
+## Vercel deployment
+
+Set the Vercel project's Root Directory to `Frontend`. The `vercel.json` rewrite sends direct page requests to `index.html`, allowing React Router routes such as `/vehicles` and `/login` to load on refresh.
+
 ## Validation
 
 ```powershell
