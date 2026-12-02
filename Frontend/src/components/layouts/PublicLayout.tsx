@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AtSign, Camera, CarFront, Link2, Mail, MapPin, Menu, Phone, Smartphone, X } from 'lucide-react'
+import { AtSign, Camera, Link2, Mail, MapPin, Menu, Phone, Smartphone, X } from 'lucide-react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useTranslation } from '../../i18n'
 import { APP_PROMO } from '../../features/home/homeConfig'
@@ -20,7 +20,7 @@ export function PublicLayout() {
       <header className="public-header">
         <div className="public-header__inner">
           <Link aria-label={company.name} className="brand" to="/">
-            <span className="brand__mark"><CarFront aria-hidden="true" size={25} /></span>
+            <img alt="" aria-hidden="true" className="brand__mark" src="/Car%20hire%20logo.jfif" />
             <span className="brand__name">{company.name}</span>
           </Link>
           <nav aria-label={t('nav.primary')} className={menuOpen ? 'public-nav is-open' : 'public-nav'}>
@@ -53,7 +53,7 @@ export function PublicLayout() {
         <div className={APP_PROMO ? 'public-footer__main' : 'public-footer__main public-footer__main--no-app'}>
           <section className="footer-about">
             <Link aria-label={company.name} className="brand brand--footer" to="/">
-              <span className="brand__mark"><CarFront aria-hidden="true" size={24} /></span>
+              <img alt="" aria-hidden="true" className="brand__mark" src="/Car%20hire%20logo.jfif" />
               <span className="brand__name">{company.name}</span>
             </Link>
             <p>{t('footer.tagline')}</p>

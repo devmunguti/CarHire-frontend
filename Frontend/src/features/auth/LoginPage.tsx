@@ -66,7 +66,7 @@ export function LoginPage() {
       <section aria-labelledby="login-brand-headline" className="login-brand-panel">
         <div className="login-brand-panel__content">
           <Link aria-label={t('admin.brand')} className="brand brand--login" to="/">
-            <span className="brand__mark"><span className="brand__mark-inner"><Check aria-hidden="true" size={22} /></span></span>
+            <img alt="" aria-hidden="true" className="brand__mark" src="/Car%20hire%20logo.jfif" />
             <span className="brand__name">Gari Poa</span>
           </Link>
           <div className="login-brand-panel__copy">

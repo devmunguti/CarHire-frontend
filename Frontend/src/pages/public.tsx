@@ -1,11 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowRight, CarFront, Users } from 'lucide-react'
+import { useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import { AlertTriangle, ArrowLeft, ArrowRight, CarFront, ChevronLeft, ChevronRight, RotateCcw, Users, ZoomIn, ZoomOut } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAvailableVehicles, useCreateGuestHold, useVehicle, useVehicles } from '../api/queries'
-import type { GuestHoldRequest, Vehicle } from '../api/types'
+import type { GuestHoldRequest, Vehicle, VehicleGalleryView } from '../api/types'
 import { Button, EmptyState, ErrorState, Input, Select, Skeleton } from '../components/ui'
-import { formatKes } from '../lib'
+import { formatKes, getVehicleImageUrl } from '../lib'
 
 function localDateTime(value: string) {
   if (!value) return ''
@@ -21,9 +21,10 @@ function detailUrl(vehicleId: string, searchParams: URLSearchParams) {
 }
 
 function VehicleCard({ vehicle, searchParams }: { vehicle: Vehicle; searchParams: URLSearchParams }) {
+  const imageUrl = getVehicleImageUrl(vehicle)
   return <article className="public-vehicle-card">
     <Link aria-label={`View ${vehicle.make} ${vehicle.model}`} className="public-vehicle-card__image" to={detailUrl(vehicle.id, searchParams)}>
-      {vehicle.imageUrl ? <img alt={`${vehicle.make} ${vehicle.model}`} loading="lazy" src={vehicle.imageUrl} /> : <CarFront aria-hidden="true" size={54} />}
+      {imageUrl ? <img alt={`${vehicle.make} ${vehicle.model}`} loading="lazy" src={imageUrl} /> : <CarFront aria-hidden="true" size={54} />}
     </Link>
     <div className="public-vehicle-card__body">
       <div className="public-vehicle-card__heading"><div><p>{vehicle.category ?? 'Rental vehicle'}</p><h2>{vehicle.make} {vehicle.model}</h2></div><strong>{formatKes(vehicle.ratePerDay)}<small> / day</small></strong></div>
@@ -87,6 +88,145 @@ function bookingErrorMessage(error: unknown) {
   return 'We could not start this booking. Please try again.'
 }
 
+const galleryViewLabels: Record<VehicleGalleryView, string> = {
+  exterior: 'Exterior',
+  interior: 'Interior',
+  rear: 'Rear',
+}
+
+function VehicleGallery({ vehicle }: { vehicle: Vehicle }) {
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const [isDragging, setIsDragging] = useState(false)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; offsetX: number; offsetY: number } | null>(null)
+  const images = useMemo(() => {
+    const additionalImages = (['exterior', 'interior', 'rear'] as const).flatMap((view) => {
+      const image = vehicle.galleryImages?.find((item) => item.view === view)
+      return image ? [{ label: galleryViewLabels[view], url: image.url }] : []
+    })
+    const allImages = [
+      ...(vehicle.imageUrl ? [{ label: 'Main', url: vehicle.imageUrl }] : []),
+      ...additionalImages,
+    ]
+    if (allImages.length > 0) return allImages
+    const fallbackUrl = getVehicleImageUrl(vehicle)
+    return fallbackUrl ? [{ label: 'Vehicle', url: fallbackUrl }] : []
+  }, [vehicle])
+  const activeIndex = Math.min(selectedIndex, Math.max(images.length - 1, 0))
+  const activeImage = images[activeIndex]
+
+  function resetView() {
+    setZoom(1)
+    setOffset({ x: 0, y: 0 })
+    setIsDragging(false)
+    dragRef.current = null
+  }
+
+  function setZoomLevel(nextZoom: number) {
+    const boundedZoom = Math.min(3, Math.max(1, nextZoom))
+    if (boundedZoom === 1) {
+      resetView()
+      return
+    }
+    setZoom(boundedZoom)
+
+    const stage = stageRef.current
+    if (!stage) return
+    setOffset((current) => {
+      const maxX = stage.clientWidth * (boundedZoom - 1) / 2
+      const maxY = stage.clientHeight * (boundedZoom - 1) / 2
+      return {
+        x: Math.max(-maxX, Math.min(maxX, current.x)),
+        y: Math.max(-maxY, Math.min(maxY, current.y)),
+      }
+    })
+  }
+
+  function startPan(event: PointerEvent<HTMLDivElement>) {
+    if (zoom <= 1 || (event.target instanceof Element && event.target.closest('button'))) return
+    event.preventDefault()
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: offset.x,
+      offsetY: offset.y,
+    }
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    setIsDragging(true)
+  }
+
+  function pan(event: PointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const maxX = event.currentTarget.clientWidth * (zoom - 1) / 2
+    const maxY = event.currentTarget.clientHeight * (zoom - 1) / 2
+    setOffset({
+      x: Math.max(-maxX, Math.min(maxX, drag.offsetX + event.clientX - drag.startX)),
+      y: Math.max(-maxY, Math.min(maxY, drag.offsetY + event.clientY - drag.startY)),
+    })
+  }
+
+  function stopPan() {
+    dragRef.current = null
+    setIsDragging(false)
+  }
+
+  function moveBy(step: number) {
+    if (!images.length) return
+    resetView()
+    setSelectedIndex((activeIndex + step + images.length) % images.length)
+  }
+
+  return <section aria-label={`${vehicle.make} ${vehicle.model} photos`} className="public-vehicle-gallery">
+    <div
+      aria-label="Vehicle photo. Zoom in, then drag to move around the image."
+      className={`public-vehicle-gallery__stage${zoom > 1 ? ' public-vehicle-gallery__stage--zoomed' : ''}${isDragging ? ' public-vehicle-gallery__stage--dragging' : ''}`}
+      onPointerCancel={stopPan}
+      onPointerDown={startPan}
+      onPointerMove={pan}
+      onPointerUp={stopPan}
+      ref={stageRef}
+    >
+      {activeImage
+        ? <img
+          alt={`${vehicle.make} ${vehicle.model} ${activeImage.label.toLowerCase()} view`}
+          draggable={false}
+          src={activeImage.url}
+          style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${zoom})` }}
+        />
+        : <CarFront aria-hidden="true" size={88} />}
+      {activeImage && <div aria-label="Image zoom controls" className="public-vehicle-gallery__zoom-controls" role="group">
+        <button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoomLevel(zoom - 0.5)} type="button"><ZoomOut aria-hidden="true" size={18} /></button>
+        <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoomLevel(zoom + 0.5)} type="button"><ZoomIn aria-hidden="true" size={18} /></button>
+        <button aria-label="Reset zoom" disabled={zoom === 1 && offset.x === 0 && offset.y === 0} onClick={() => setZoomLevel(1)} type="button"><RotateCcw aria-hidden="true" size={17} /></button>
+      </div>}
+      {images.length > 1 && <>
+        <button aria-label="Previous photo" className="public-vehicle-gallery__control public-vehicle-gallery__control--previous" onClick={() => moveBy(-1)} type="button"><ChevronLeft aria-hidden="true" size={22} /></button>
+        <button aria-label="Next photo" className="public-vehicle-gallery__control public-vehicle-gallery__control--next" onClick={() => moveBy(1)} type="button"><ChevronRight aria-hidden="true" size={22} /></button>
+        <span aria-live="polite" className="public-vehicle-gallery__counter">{activeIndex + 1} / {images.length}</span>
+      </>}
+    </div>
+    {images.length > 1 && <div aria-label="Choose a vehicle photo" className="public-vehicle-gallery__thumbnails" role="group">
+      {images.map((image, index) => <button
+        aria-label={`Show ${image.label} photo`}
+        aria-pressed={index === activeIndex}
+        className={`public-vehicle-gallery__thumbnail${index === activeIndex ? ' public-vehicle-gallery__thumbnail--active' : ''}`}
+        key={`${image.label}-${image.url}`}
+        onClick={() => { resetView(); setSelectedIndex(index) }}
+        type="button"
+      >
+        <img alt="" loading="lazy" src={image.url} />
+        <span>{image.label}</span>
+      </button>)}
+    </div>}
+  </section>
+}
+
 export function VehicleDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
@@ -143,9 +283,7 @@ export function VehicleDetailsPage() {
     <Link className="public-vehicle-detail__back" to={`/vehicles${searchParams.size ? `?${searchParams.toString()}` : ''}`}><ArrowLeft aria-hidden="true" size={16} /> Back to vehicles</Link>
     <div className="public-vehicle-detail__layout">
       <section className="public-vehicle-detail__main">
-        <div className="public-vehicle-detail__image">
-          {vehicle.imageUrl ? <img alt={`${vehicle.make} ${vehicle.model}`} src={vehicle.imageUrl} /> : <CarFront aria-hidden="true" size={88} />}
-        </div>
+        <VehicleGallery key={vehicle.id} vehicle={vehicle} />
         <header className="public-vehicle-detail__heading"><div><p className="eyebrow">{vehicle.category ?? 'Rental vehicle'} · {vehicle.year}</p><h1>{vehicle.make} {vehicle.model}</h1></div><strong>{formatKes(vehicle.ratePerDay)}<small> per day</small></strong></header>
         {vehicle.status === 'inactive' && <p className="public-booking-unavailable" role="status"><AlertTriangle aria-hidden="true" size={18} /> This vehicle is currently unavailable for booking.</p>}
         <ul className="public-vehicle-specs">

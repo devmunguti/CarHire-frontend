@@ -51,6 +51,44 @@ afterEach(() => {
 })
 
 describe('public vehicle details and booking', () => {
+  it('lets customers browse the vehicle gallery while keeping booking available', async () => {
+    const vehicleWithGallery = {
+      ...vehicle,
+      imageUrl: 'https://images.example.test/vehicles/main.webp',
+      galleryImages: [
+        { view: 'interior' as const, url: 'https://images.example.test/vehicles/interior.webp' },
+        { view: 'rear' as const, url: 'https://images.example.test/vehicles/rear.webp' },
+        { view: 'exterior' as const, url: 'https://images.example.test/vehicles/exterior.webp' },
+      ],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === '/api/v1/vehicles/vehicle-001') return apiResponse(vehicleWithGallery)
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage('/vehicles/vehicle-001')
+
+    const mainImage = await screen.findByAltText('Toyota RAV4 main view')
+    expect(mainImage).toHaveAttribute('src', vehicleWithGallery.imageUrl)
+    const stage = screen.getByLabelText('Vehicle photo. Zoom in, then drag to move around the image.')
+    Object.defineProperty(stage, 'clientWidth', { configurable: true, value: 800 })
+    Object.defineProperty(stage, 'clientHeight', { configurable: true, value: 450 })
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(mainImage.style.transform).toContain('scale(1.5)')
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 200, clientY: 100 })
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 260, clientY: 140 })
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 260, clientY: 140 })
+    expect(mainImage.style.transform).toContain('translate3d(60px, 40px, 0px)')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }))
+    expect(mainImage.style.transform).toContain('scale(1)')
+    fireEvent.click(screen.getByRole('button', { name: 'Next photo' }))
+    expect(screen.getByAltText('Toyota RAV4 exterior view')).toHaveAttribute('src', 'https://images.example.test/vehicles/exterior.webp')
+    fireEvent.click(screen.getByRole('button', { name: 'Show Rear photo' }))
+    expect(screen.getByAltText('Toyota RAV4 rear view')).toHaveAttribute('src', 'https://images.example.test/vehicles/rear.webp')
+    expect(screen.getByRole('button', { name: /continue to checkout/i })).toBeVisible()
+  })
+
   it('creates an idempotent guest hold and navigates to checkout', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       void init

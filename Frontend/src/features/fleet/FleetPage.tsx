@@ -7,6 +7,7 @@ import {
   useMaintenanceWindows,
   useUpdateMaintenanceWindow,
   useUpdateVehicle,
+  useUploadVehicleGalleryImage,
   useUploadVehicleImage,
   useVehicles,
 } from '../../api/queries'
@@ -14,11 +15,12 @@ import { ApiError } from '../../api/client'
 import type {
   MaintenanceWindow,
   Vehicle,
+  VehicleGalleryView,
   VehicleManagementStatus,
 } from '../../api/types'
 import { Button, ConfirmDialog, DataTable, DateTimeRangePicker, EmptyState, ErrorState, Input, Modal, Select, Skeleton, StatusChip, Toast } from '../../components/ui'
 import { useAuth } from '../../hooks/AuthContext'
-import { formatEat, formatKes } from '../../lib'
+import { formatEat, formatKes, getVehicleImageUrl } from '../../lib'
 
 type VehicleForm = {
   make: string
@@ -38,6 +40,15 @@ type MaintenanceForm = {
   endAt: string
   reason: string
 }
+
+type GalleryImageSelection = { file: File; previewUrl: string }
+type GalleryImageSelections = Partial<Record<VehicleGalleryView, GalleryImageSelection>>
+
+const galleryViews: { view: VehicleGalleryView; label: string }[] = [
+  { view: 'exterior', label: 'Exterior' },
+  { view: 'interior', label: 'Interior' },
+  { view: 'rear', label: 'Rear' },
+]
 
 const blankVehicle: VehicleForm = {
   make: '',
@@ -85,6 +96,7 @@ export function FleetPage() {
   const createVehicle = useCreateVehicle()
   const updateVehicle = useUpdateVehicle()
   const uploadVehicleImage = useUploadVehicleImage()
+  const uploadVehicleGalleryImage = useUploadVehicleGalleryImage()
   const createWindow = useCreateMaintenanceWindow()
   const updateWindow = useUpdateMaintenanceWindow()
   const deleteWindow = useDeleteMaintenanceWindow()
@@ -93,6 +105,8 @@ export function FleetPage() {
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
   const imagePreviewUrlRef = useRef<string | null>(null)
+  const [galleryImageSelections, setGalleryImageSelections] = useState<GalleryImageSelections>({})
+  const galleryPreviewUrlsRef = useRef(new Map<VehicleGalleryView, string>())
   const [windowDialog, setWindowDialog] = useState<MaintenanceWindow | 'new' | null>(null)
   const [windowForm, setWindowForm] = useState<MaintenanceForm>({
     vehicleId: '',
@@ -108,8 +122,10 @@ export function FleetPage() {
   const windows = maintenanceQuery.data ?? []
 
   useEffect(() => {
+    const galleryPreviewUrls = galleryPreviewUrlsRef.current
     return () => {
       if (imagePreviewUrlRef.current) URL.revokeObjectURL(imagePreviewUrlRef.current)
+      galleryPreviewUrls.forEach((url) => URL.revokeObjectURL(url))
     }
   }, [])
 
@@ -120,16 +136,43 @@ export function FleetPage() {
     setImagePreviewUrl(null)
   }
 
+  function clearGallerySelections() {
+    galleryPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
+    galleryPreviewUrlsRef.current.clear()
+    setGalleryImageSelections({})
+  }
+
+  function clearGallerySelection(view: VehicleGalleryView) {
+    const previewUrl = galleryPreviewUrlsRef.current.get(view)
+    if (previewUrl) URL.revokeObjectURL(previewUrl)
+    galleryPreviewUrlsRef.current.delete(view)
+    setGalleryImageSelections((current) => {
+      const next = { ...current }
+      delete next[view]
+      return next
+    })
+  }
+
+  function selectGalleryImage(view: VehicleGalleryView, file: File) {
+    const previousUrl = galleryPreviewUrlsRef.current.get(view)
+    if (previousUrl) URL.revokeObjectURL(previousUrl)
+    const previewUrl = URL.createObjectURL(file)
+    galleryPreviewUrlsRef.current.set(view, previewUrl)
+    setGalleryImageSelections((current) => ({ ...current, [view]: { file, previewUrl } }))
+  }
+
   function openVehicle(vehicle: Vehicle | 'new') {
     setVehicleDialog(vehicle)
     setVehicleForm(vehicle === 'new' ? blankVehicle : vehicleFormFrom(vehicle))
     clearImageSelection()
+    clearGallerySelections()
     setFormError(null)
   }
 
   function closeVehicle() {
     setVehicleDialog(null)
     clearImageSelection()
+    clearGallerySelections()
     setFormError(null)
   }
 
@@ -153,25 +196,38 @@ export function FleetPage() {
       return
     }
     setFormError(null)
-    let createdVehicle = false
+    let vehicleSaved = false
     try {
       let savedVehicle: Vehicle
       if (vehicleDialog === 'new') {
         savedVehicle = await createVehicle.mutateAsync(request)
-        createdVehicle = true
+        vehicleSaved = true
         setVehicleDialog(savedVehicle)
         setVehicleForm(vehicleFormFrom(savedVehicle))
       } else if (vehicleDialog) {
         savedVehicle = await updateVehicle.mutateAsync({ id: vehicleDialog.id, request })
+        vehicleSaved = true
       } else {
         return
       }
-      if (imageFile) await uploadVehicleImage.mutateAsync({ id: savedVehicle.id, file: imageFile })
+      if (imageFile) {
+        savedVehicle = await uploadVehicleImage.mutateAsync({ id: savedVehicle.id, file: imageFile })
+        setVehicleDialog(savedVehicle)
+        clearImageSelection()
+      }
+      for (const { view } of galleryViews) {
+        const selection = galleryImageSelections[view]
+        if (selection) {
+          savedVehicle = await uploadVehicleGalleryImage.mutateAsync({ id: savedVehicle.id, view, file: selection.file })
+          setVehicleDialog(savedVehicle)
+          clearGallerySelection(view)
+        }
+      }
       setToast(vehicleDialog === 'new' ? 'Vehicle added to the fleet.' : 'Vehicle details updated.')
       closeVehicle()
     } catch (error) {
-      setFormError(createdVehicle
-        ? `Vehicle saved, but its image could not be uploaded: ${errorMessage(error)} Select Save again to retry the image upload.`
+      setFormError(vehicleSaved
+        ? `Vehicle saved, but one or more images could not be uploaded: ${errorMessage(error)} Select Save again to retry.`
         : errorMessage(error))
     }
   }
@@ -251,7 +307,8 @@ export function FleetPage() {
   }
 
   const vehicleById = new Map(vehicles.map((vehicle) => [vehicle.id, vehicle]))
-  const currentImageUrl = vehicleDialog && vehicleDialog !== 'new' ? vehicleDialog.imageUrl : undefined
+  const currentImageUrl = vehicleDialog && vehicleDialog !== 'new' ? getVehicleImageUrl(vehicleDialog) : undefined
+  const currentGalleryImages = vehicleDialog && vehicleDialog !== 'new' ? vehicleDialog.galleryImages ?? [] : []
 
   return (
     <section className="fleet-management-page">
@@ -264,9 +321,12 @@ export function FleetPage() {
         <header className="fleet-management-panel__header"><div><h3>Vehicles</h3><span>{vehicles.length} vehicles</span></div></header>
         <DataTable
           columns={[
-            { key: 'image', header: 'Image', render: (vehicle: Vehicle) => vehicle.imageUrl
-              ? <img alt={`${vehicle.make} ${vehicle.model}`} className="fleet-vehicle-image" src={vehicle.imageUrl} />
-              : <span aria-label="No vehicle image" className="fleet-vehicle-image fleet-vehicle-image--empty"><CarFront aria-hidden="true" size={20} /></span> },
+            { key: 'image', header: 'Image', render: (vehicle: Vehicle) => {
+              const imageUrl = getVehicleImageUrl(vehicle)
+              return imageUrl
+                ? <img alt={`${vehicle.make} ${vehicle.model}`} className="fleet-vehicle-image" src={imageUrl} />
+                : <span aria-label="No vehicle image" className="fleet-vehicle-image fleet-vehicle-image--empty"><CarFront aria-hidden="true" size={20} /></span>
+            } },
             { key: 'vehicle', header: 'Vehicle', render: (vehicle: Vehicle) => <span className="fleet-vehicle-name"><strong>{vehicle.make} {vehicle.model}</strong><small>{vehicle.year}{vehicle.category ? ` · ${vehicle.category}` : ''}</small></span> },
             { key: 'registration', header: 'Registration', render: (vehicle: Vehicle) => vehicle.registration },
             { key: 'specs', header: 'Capacity', render: (vehicle: Vehicle) => `${vehicle.seats} seats · ${vehicle.transmission}` },
@@ -354,6 +414,36 @@ export function FleetPage() {
             className="fleet-image-preview"
             src={imagePreviewUrl ?? currentImageUrl}
           />}
+          <fieldset className="fleet-gallery-images">
+            <legend>Additional vehicle photos</legend>
+            <p>Add optional exterior, interior, and rear views for the vehicle details page.</p>
+            <div className="fleet-gallery-pickers">
+              {galleryViews.map(({ view, label }) => {
+                const selected = galleryImageSelections[view]
+                const current = currentGalleryImages.find((image) => image.view === view)
+                const previewUrl = selected?.previewUrl ?? current?.url
+                return <label className="field fleet-gallery-picker" key={view}>
+                  <span className="field__label">{label} photo</span>
+                  <span className="fleet-image-picker">
+                    <ImagePlus aria-hidden="true" size={18} />
+                    <span>{selected?.file.name ?? (current ? `Replace ${label.toLowerCase()} photo` : `Add ${label.toLowerCase()} photo`)}</span>
+                    <input accept="image/jpeg,image/png,image/webp" aria-label={`${label} photo`} onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (!file) return
+                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+                        setFormError('Choose a JPEG, PNG, or WebP image up to 5 MiB.')
+                        event.target.value = ''
+                        return
+                      }
+                      setFormError(null)
+                      selectGalleryImage(view, file)
+                    }} type="file" />
+                  </span>
+                  {previewUrl && <img alt={`${label} photo preview`} className="fleet-gallery-preview" src={previewUrl} />}
+                </label>
+              })}
+            </div>
+          </fieldset>
           <Select label="Status" onChange={(event) => setVehicleForm({ ...vehicleForm, status: event.target.value as VehicleManagementStatus })} options={[
             { value: 'available', label: 'Available' },
             { value: 'maintenance', label: 'Maintenance' },
@@ -363,7 +453,7 @@ export function FleetPage() {
           {formError && <p className="field__error" role="alert">{formError}</p>}
           <div className="fleet-form__actions">
             <Button onClick={closeVehicle} variant="secondary"><X size={16} />Cancel</Button>
-            <Button disabled={createVehicle.isPending || updateVehicle.isPending || uploadVehicleImage.isPending} type="submit">{createVehicle.isPending || updateVehicle.isPending || uploadVehicleImage.isPending ? 'Saving…' : 'Save vehicle'}</Button>
+            <Button disabled={createVehicle.isPending || updateVehicle.isPending || uploadVehicleImage.isPending || uploadVehicleGalleryImage.isPending} type="submit">{createVehicle.isPending || updateVehicle.isPending || uploadVehicleImage.isPending || uploadVehicleGalleryImage.isPending ? 'Saving…' : 'Save vehicle'}</Button>
           </div>
         </form>
       </Modal>

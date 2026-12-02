@@ -8,7 +8,7 @@ import type { GuestCheckoutData, GuestBookingAccess, GuestBookingSummary } from 
 import { Button, Checkbox, Input, PhoneInput, Skeleton } from '../../components/ui'
 import { HoldCountdown } from './HoldCountdown'
 import { PaymentStatus } from './PaymentStatus'
-import { formatEat, formatKes, isKenyanPhone, maskKenyanPhone, normalisePhone } from '../../lib'
+import { formatEat, formatKes, getVehicleImageUrl, isKenyanPhone, maskKenyanPhone, normalisePhone } from '../../lib'
 import { getCheckoutSteps, guestManageUrl, validateLicenceFile } from './checkoutModel'
 import { compressImage } from '../../lib/image'
 
@@ -32,9 +32,10 @@ function getErrorMessage(error: unknown) {
 
 function CheckoutPriceSummary({ data }: { data: GuestCheckoutData }) {
   const { booking, vehicle } = data
+  const imageUrl = getVehicleImageUrl(vehicle)
   return <aside aria-label="Price summary" className="guest-price-summary">
     <h2>Price summary</h2>
-    {vehicle.imageUrl && <img alt={`${vehicle.make} ${vehicle.model}`} className="guest-price-summary__vehicle-image" src={vehicle.imageUrl} />}
+    {imageUrl && <img alt={`${vehicle.make} ${vehicle.model}`} className="guest-price-summary__vehicle-image" src={imageUrl} />}
     <p className="guest-price-summary__vehicle">{vehicle.make} {vehicle.model}<small>{vehicle.registration}</small></p>
     <dl>
       <div><dt>Pick-up</dt><dd>{formatEat(booking.pickupAt)}</dd></div>

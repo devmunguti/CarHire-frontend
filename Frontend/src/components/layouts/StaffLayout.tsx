@@ -141,7 +141,7 @@ export function StaffLayout() {
       <div className={`staff-layout${collapsed ? ' is-collapsed' : ''}`}>
       <aside className={`staff-sidebar${mobileOpen ? ' is-mobile-open' : ''}`}>
         <Link aria-label={t('admin.brand')} className="brand" to={role ? getRoleLandingPath(role) : '/admin'}>
-          <span className="brand__mark"><CarFront aria-hidden="true" size={23} /></span>
+          <img alt="" aria-hidden="true" className="brand__mark" src="/Car%20hire%20logo.jfif" />
           <span className="brand__name">Gari Poa</span>
         </Link>
         <nav aria-label={t('admin.navigation')} className="staff-nav">

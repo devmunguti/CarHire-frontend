@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { apiClient } from './client'
-import type { AuditEntry, AuditQuery, AvailableDriversResponse, Booking, BookingCancellationRequest, BookingCreateRequest, BookingExtension, BookingExtensionDecisionRequest, DashboardData, Driver, DriverTripStatus, GuestHoldRequest, GuestHoldResponse, HealthStatus, Incident, IncidentCreateRequest, IncidentDispatchType, MaintenanceWindow, MaintenanceWindowCreateRequest, MaintenanceWindowUpdateRequest, Mechanic, MechanicCreateRequest, NearbyMechanic, NotificationCounts, OfflineApprovalRequest, QuoteRequest, QuoteResponse, SearchResult, StaffInvitation, StaffInvitationRequest, StaffMember, StaffUpdateRequest, Vehicle, VehicleCreateRequest, VehicleUpdateRequest } from './types'
+import type { AuditEntry, AuditQuery, AvailableDriversResponse, Booking, BookingCancellationRequest, BookingCreateRequest, BookingExtension, BookingExtensionDecisionRequest, DashboardData, Driver, DriverTripStatus, GuestHoldRequest, GuestHoldResponse, HealthStatus, Incident, IncidentCreateRequest, IncidentDispatchType, MaintenanceWindow, MaintenanceWindowCreateRequest, MaintenanceWindowUpdateRequest, Mechanic, MechanicCreateRequest, NearbyMechanic, NotificationCounts, OfflineApprovalRequest, QuoteRequest, QuoteResponse, SearchResult, StaffInvitation, StaffInvitationRequest, StaffMember, StaffUpdateRequest, Vehicle, VehicleCreateRequest, VehicleGalleryView, VehicleUpdateRequest } from './types'
 
 export function useHealth() {
   return useQuery({ queryKey: ['health'], queryFn: () => apiClient.get<HealthStatus>('/health') })
@@ -31,6 +31,7 @@ function invalidateFleetQueries(queryClient: ReturnType<typeof useQueryClient>) 
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ['vehicles'] }),
     queryClient.invalidateQueries({ queryKey: ['available-vehicles'] }),
+    queryClient.invalidateQueries({ queryKey: ['vehicle'] }),
     queryClient.invalidateQueries({ queryKey: ['maintenance-windows'] }),
   ])
 }
@@ -58,6 +59,18 @@ export function useUploadVehicleImage() {
       const body = new FormData()
       body.append('image', file)
       return apiClient.upload<Vehicle>(`/vehicles/${encodeURIComponent(id)}/image`, body, () => undefined)
+    },
+    onSuccess: async () => invalidateFleetQueries(queryClient),
+  })
+}
+
+export function useUploadVehicleGalleryImage() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, view, file }: { id: string; view: VehicleGalleryView; file: File }) => {
+      const body = new FormData()
+      body.append('image', file)
+      return apiClient.upload<Vehicle>(`/vehicles/${encodeURIComponent(id)}/gallery-images/${view}`, body, () => undefined)
     },
     onSuccess: async () => invalidateFleetQueries(queryClient),
   })

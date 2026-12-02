@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { company, openCompanyEmail } from '../../config/company'
 import { isMockApiEnabled } from '../../api/config'
 import { apiClient } from '../../api/client'
-import { isKenyanPhone, normalisePhone } from '../../lib/phone'
+import { isKenyanPhone, normalisePhone, publicImages } from '../../lib'
 import { BLOG } from './contactConfig'
 import { t, useTranslation } from '../../i18n'
 
@@ -136,7 +136,7 @@ export function ContactPage() {
 
     <section aria-labelledby="contact-book-title" className="contact-book story-width">
       <div className="contact-book__card"><h2 id="contact-book-title">{t('contact.book.title')}</h2><p>{t('contact.book.copy')}</p><Link to="/vehicles">{t('contact.book.browse')}</Link></div>
-      <div aria-label={t('contact.image.car')} className="story-image story-image--contact" role="img" />
+      <div aria-label={t('contact.image.car')} className="story-image story-image--contact" role="img"><img alt="" loading="lazy" src={publicImages.fleetLineup} /></div>
     </section>
 
     <ContactInfo />

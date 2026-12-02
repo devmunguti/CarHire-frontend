@@ -295,6 +295,27 @@ export const handlers = [
     recordMockAudit(request, 'POST /api/v1/vehicles/:vehicleId/image', `vehicle:${vehicleStore[index].id}`)
     return HttpResponse.json({ success: true, data: updated, error: null }, { status: 201 })
   }),
+  http.post('/api/v1/vehicles/:vehicleId/gallery-images/:view', async ({ params, request }) => {
+    if (!canManageFleet(request)) return fleetPermissionError(request)
+    const index = vehicleStore.findIndex((vehicle) => vehicle.id === params.vehicleId)
+    if (index < 0) return HttpResponse.json({ success: false, data: null, error: { code: 'NOT_FOUND', message: 'Vehicle was not found' } }, { status: 404 })
+    const view = params.view
+    if (view !== 'exterior' && view !== 'interior' && view !== 'rear') {
+      return HttpResponse.json({ success: false, data: null, error: { code: 'VALIDATION_ERROR', message: 'Vehicle image view is invalid' } }, { status: 400 })
+    }
+    const form = await request.formData()
+    const image = form.get('image')
+    if (!(image instanceof File) || !['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 5 * 1024 * 1024) {
+      return HttpResponse.json({ success: false, data: null, error: { code: 'INVALID_FILE', message: 'Upload a JPEG, PNG, or WebP image up to 5 MiB' } }, { status: 400 })
+    }
+    const galleryImages = (vehicleStore[index].galleryImages ?? [])
+      .filter((galleryImage) => galleryImage.view !== view)
+      .concat({ view, url: `https://images.example.test/vehicles/${vehicleStore[index].id}/${view}` })
+    const updated = { ...vehicleStore[index], galleryImages }
+    vehicleStore[index] = updated
+    recordMockAudit(request, 'POST /api/v1/vehicles/:vehicleId/gallery-images/:view', `vehicle:${updated.id}`)
+    return HttpResponse.json({ success: true, data: updated, error: null }, { status: 201 })
+  }),
   http.get('/api/v1/maintenance-windows', ({ request }) => {
     if (!currentUser(request)) {
       return HttpResponse.json({ success: false, data: null, error: { code: 'UNAUTHENTICATED', message: 'A staff session is required' } }, { status: 401 })

@@ -18,6 +18,8 @@ npm run dev
 
 Set `VITE_USE_MOCKS=false` and `VITE_API_BASE_URL=http://localhost:4000/api/v1` in `.env.local` to use the real backend. When the API cannot be reached, the app displays a backend-unavailable notification. Set `VITE_USE_MOCKS=true` to use the MSW mock API instead. The mock login accounts are listed in `src/mocks/fixtures.ts`; their shared demo password is `DEMO_PASSWORD` in that file and is for local development only.
 
+The home hero and vehicle photography use local photos from `public/`; vehicle-card fallbacks are matched by make and model in `src/lib/vehicleImages.ts`.
+
 ## Validation
 
 ```powershell

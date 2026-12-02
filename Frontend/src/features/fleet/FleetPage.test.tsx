@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   deleteMaintenance: vi.fn(),
   updateMaintenance: vi.fn(),
   updateVehicle: vi.fn(),
+  uploadVehicleGalleryImage: vi.fn(),
   uploadVehicleImage: vi.fn(),
 }))
 
@@ -21,6 +22,7 @@ vi.mock('../../api/queries', () => ({
   useMaintenanceWindows: () => ({ data: [windowFixture], isLoading: false, isError: false, refetch: vi.fn() }),
   useCreateVehicle: () => ({ mutateAsync: mocks.createVehicle, isPending: false }),
   useUpdateVehicle: () => ({ mutateAsync: mocks.updateVehicle, isPending: false }),
+  useUploadVehicleGalleryImage: () => ({ mutateAsync: mocks.uploadVehicleGalleryImage, isPending: false }),
   useUploadVehicleImage: () => ({ mutateAsync: mocks.uploadVehicleImage, isPending: false }),
   useCreateMaintenanceWindow: () => ({ mutateAsync: mocks.createMaintenance, isPending: false }),
   useUpdateMaintenanceWindow: () => ({ mutateAsync: mocks.updateMaintenance, isPending: false }),
@@ -57,6 +59,7 @@ describe('FleetPage', () => {
     vi.clearAllMocks()
     mocks.createVehicle.mockResolvedValue(vehicle)
     mocks.updateVehicle.mockResolvedValue(vehicle)
+    mocks.uploadVehicleGalleryImage.mockResolvedValue(vehicle)
     mocks.uploadVehicleImage.mockResolvedValue(vehicle)
     mocks.createMaintenance.mockResolvedValue(windowFixture)
     mocks.updateMaintenance.mockResolvedValue(windowFixture)
@@ -113,6 +116,70 @@ describe('FleetPage', () => {
       id: vehicle.id,
       file: image,
     }))
+    expect(await screen.findByText('Vehicle details updated.')).toBeVisible()
+  })
+
+  it('uploads selected exterior, interior, and rear photos to their matching views', async () => {
+    render(<FleetPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit KDA 101A' }))
+    const exterior = new File([new Uint8Array([1])], 'exterior.webp', { type: 'image/webp' })
+    const interior = new File([new Uint8Array([2])], 'interior.jpg', { type: 'image/jpeg' })
+    const rear = new File([new Uint8Array([3])], 'rear.png', { type: 'image/png' })
+    fireEvent.change(screen.getByLabelText('Exterior photo'), { target: { files: [exterior] } })
+    fireEvent.change(screen.getByLabelText('Interior photo'), { target: { files: [interior] } })
+    fireEvent.change(screen.getByLabelText('Rear photo'), { target: { files: [rear] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save vehicle' }))
+
+    await waitFor(() => {
+      expect(mocks.uploadVehicleGalleryImage).toHaveBeenNthCalledWith(1, {
+        id: vehicle.id,
+        view: 'exterior',
+        file: exterior,
+      })
+      expect(mocks.uploadVehicleGalleryImage).toHaveBeenNthCalledWith(2, {
+        id: vehicle.id,
+        view: 'interior',
+        file: interior,
+      })
+      expect(mocks.uploadVehicleGalleryImage).toHaveBeenNthCalledWith(3, {
+        id: vehicle.id,
+        view: 'rear',
+        file: rear,
+      })
+    })
+    expect(await screen.findByText('Vehicle details updated.')).toBeVisible()
+  })
+
+  it('retries a failed gallery upload without duplicating the vehicle or re-uploading completed views', async () => {
+    mocks.uploadVehicleGalleryImage
+      .mockResolvedValueOnce(vehicle)
+      .mockRejectedValueOnce(new Error('Interior upload failed'))
+      .mockResolvedValueOnce(vehicle)
+    render(<FleetPage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add vehicle' }))
+    fireEvent.change(screen.getByLabelText('Make'), { target: { value: 'Honda' } })
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'Fit' } })
+    fireEvent.change(screen.getByLabelText('Registration'), { target: { value: 'KDF 654A' } })
+    fireEvent.change(screen.getByLabelText('Daily rate (KES)'), { target: { value: '6500' } })
+    const exterior = new File([new Uint8Array([1])], 'exterior.webp', { type: 'image/webp' })
+    const interior = new File([new Uint8Array([2])], 'interior.jpg', { type: 'image/jpeg' })
+    fireEvent.change(screen.getByLabelText('Exterior photo'), { target: { files: [exterior] } })
+    fireEvent.change(screen.getByLabelText('Interior photo'), { target: { files: [interior] } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save vehicle' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/one or more images could not be uploaded/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Save vehicle' }))
+
+    await waitFor(() => expect(mocks.uploadVehicleGalleryImage).toHaveBeenCalledTimes(3))
+    expect(mocks.createVehicle).toHaveBeenCalledTimes(1)
+    expect(mocks.updateVehicle).toHaveBeenCalledTimes(1)
+    expect(mocks.uploadVehicleGalleryImage.mock.calls.map(([request]) => request.view)).toEqual([
+      'exterior',
+      'interior',
+      'interior',
+    ])
     expect(await screen.findByText('Vehicle details updated.')).toBeVisible()
   })
 

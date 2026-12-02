@@ -4,7 +4,6 @@ export const company = {
   email: 'hello@autohire.ke',
   address: 'Mombasa Road, Nairobi, Kenya',
   hours: 'Hours to be confirmed',
-  stats: { customers: '20k+', cars: '540+', years: '25+' },
   socialLinks: {
     instagram: '',
     facebook: '',

@@ -5,6 +5,7 @@ import { Modal } from '../../components/ui/overlays'
 import { company } from '../../config/company'
 import { APP_PROMO } from '../home/homeConfig'
 import { rentalQuestions, testimonials } from './aboutConfig'
+import { publicImages } from '../../lib'
 import { t, useTranslation } from '../../i18n'
 
 const features = [
@@ -57,19 +58,13 @@ export function AboutPage() {
 
     <div className="story-width"><AboutVideo /></div>
 
-    <section aria-label={t('about.stats.label')} className="about-stats story-width">
-      <article><strong>{company.stats.customers}</strong><span>{t('about.stats.customers')}</span></article>
-      <article><strong>{company.stats.cars}</strong><span>{t('about.stats.cars')}</span></article>
-      <article><strong>{company.stats.years}</strong><span>{t('about.stats.years')}</span></article>
-    </section>
-
     <section aria-labelledby="about-memories-title" className="about-memories story-width">
       <div className="about-memories__copy">
         <h2 id="about-memories-title">{t('about.memories.title')}</h2>
         <p>{t('about.memories.copy')}</p>
         <ul>{memoryChecklist.map((item) => <li key={item}><span><Check aria-hidden="true" size={14} /></span>{t(item)}</li>)}</ul>
       </div>
-      <div aria-label={t('about.image.travel')} className="story-image story-image--memories" role="img" />
+      <div aria-label={t('about.image.travel')} className="story-image story-image--memories" role="img"><img alt="" loading="lazy" src={publicImages.landCruiser} /></div>
     </section>
 
     {APP_PROMO && <section aria-labelledby="about-app-title" className="about-app story-width">
@@ -99,7 +94,6 @@ export function AboutPage() {
 
     <section aria-labelledby="about-cta-title" className="about-cta story-width">
       <div><h2 id="about-cta-title">{t('about.cta.title')}</h2><a href={`tel:${company.phone.replace(/\D/g, '')}`}>{company.phone}</a><p>{t('about.cta.copy')}</p><Link className="about-cta__button" to="/vehicles">{t('about.cta.book')}</Link></div>
-      <div aria-label={t('about.image.car')} className="about-cta__car" role="img" />
     </section>
   </div>
 }

@@ -210,11 +210,19 @@ export interface AuditQuery {
   to?: string
 }
 
+export type VehicleGalleryView = 'exterior' | 'interior' | 'rear'
+
+export interface VehicleGalleryImage {
+  view: VehicleGalleryView
+  url: string
+}
+
 export interface Vehicle {
   id: string
   make: string
   model: string
   imageUrl?: string
+  galleryImages?: VehicleGalleryImage[]
   category?: string
   year: number
   registration: string
@@ -226,7 +234,7 @@ export interface Vehicle {
 
 export type VehicleManagementStatus = Exclude<VehicleStatus, 'booked'>
 
-export type VehicleCreateRequest = Omit<Vehicle, 'id' | 'status' | 'imageUrl'> & {
+export type VehicleCreateRequest = Omit<Vehicle, 'id' | 'status' | 'imageUrl' | 'galleryImages'> & {
   status?: VehicleManagementStatus
 }
 

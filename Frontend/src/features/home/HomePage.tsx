@@ -1,13 +1,13 @@
 import { z } from 'zod'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, CalendarDays, CarFront, MapPin, Wallet } from 'lucide-react'
+import { ArrowRight, CarFront, MapPin, Wallet } from 'lucide-react'
 import { useVehicles } from '../../api/queries'
 import type { Vehicle } from '../../api/types'
 import { EmptyState, ErrorState, Input, Select, Skeleton } from '../../components/ui'
-import { formatKes, toUtc } from '../../lib'
+import { formatKes, getVehicleImageUrl, publicImages, toUtc } from '../../lib'
 import { t, useTranslation } from '../../i18n'
-import { APP_PROMO, homeFacts } from './homeConfig'
+import { APP_PROMO } from './homeConfig'
 
 const bookingSchema = z.object({
   category: z.string().min(1, t('home.chooseCategory')),
@@ -41,9 +41,10 @@ const features: Feature[] = [
 ]
 
 function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
+  const imageUrl = getVehicleImageUrl(vehicle)
   return <article className="home-vehicle-card">
-    <div aria-label={vehicle.imageUrl ? `${vehicle.make} ${vehicle.model}` : t('home.vehicleImagePlaceholder')} className="home-vehicle-card__image" role="img">
-      {vehicle.imageUrl ? <img alt="" loading="lazy" src={vehicle.imageUrl} /> : <><CarFront aria-hidden="true" size={66} /><span>{t('home.vehicleImagePlaceholder')}</span></>}
+    <div aria-label={imageUrl ? `${vehicle.make} ${vehicle.model}` : t('home.vehicleImagePlaceholder')} className="home-vehicle-card__image" role="img">
+      {imageUrl ? <img alt="" loading="lazy" src={imageUrl} /> : <><CarFront aria-hidden="true" size={66} /><span>{t('home.vehicleImagePlaceholder')}</span></>}
     </div>
     <div className="home-vehicle-card__title"><div><h3>{vehicle.make} {vehicle.model}</h3><span>{vehicle.category ?? t('home.chooseCarType')}</span></div><strong>{formatKes(vehicle.ratePerDay)}<small>{t('home.perDay')}</small></strong></div>
     <div className="home-vehicle-card__details"><span><CarFront aria-hidden="true" size={16} />{vehicle.seats} {t('home.seats')}</span><span>{vehicle.transmission === 'automatic' ? t('home.automatic') : t('home.manual')}</span></div>
@@ -62,21 +63,10 @@ function FeatureColumns() {
 function HowItWorks() {
   const steps = [1, 2, 3, 4] as const
   return <section className="home-how home-section">
-    <div aria-label={t('home.journeyImagePlaceholder')} className="home-how__image" role="img"><CarFront aria-hidden="true" size={92} /><span>{t('home.journeyImagePlaceholder')}</span></div>
+    <div aria-label={t('home.journeyImageLabel')} className="home-how__image" role="img"><img alt="" loading="lazy" src={publicImages.prado} /></div>
     <div className="home-how__content"><h2>{t('home.howTitle')}</h2>
       <ol>{steps.map((step) => <li key={step}><span aria-hidden="true" className="home-step-number">{step}</span><div><h3>{t(`home.howStep${step}`)}</h3><p>{t(`home.howCopy${step}`)}</p></div></li>)}</ol>
     </div>
-  </section>
-}
-
-function FactsBand() {
-  const icons = [CarFront, MapPin, CalendarDays, ArrowRight]
-  return <section aria-labelledby="home-facts-title" className="home-facts home-section">
-    <div className="home-facts__heading"><h2 id="home-facts-title">{t('home.factsTitle')}</h2><p>{t('home.factsCopy')}</p></div>
-    <div className="home-facts__grid">{homeFacts.map((fact, index) => {
-      const Icon = icons[index]
-      return <article className="home-fact-card" key={fact.key}><span><Icon aria-hidden="true" size={26} /></span><strong>{fact.value}</strong><small>{t(`home.fact${fact.key[0].toUpperCase()}${fact.key.slice(1)}`)}</small></article>
-    })}</div>
   </section>
 }
 
@@ -130,25 +120,6 @@ function HeroBookingForm({ categories }: { categories: string[] }) {
   </form>
 }
 
-function CitySearch() {
-  const navigate = useNavigate()
-  const [city, setCity] = useState('')
-  const [error, setError] = useState(false)
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!city.trim()) { setError(true); return }
-    navigate(`/vehicles?city=${encodeURIComponent(city.trim())}`)
-  }
-  return <section className="home-city-band home-section">
-    <div><h2>{t('home.cityTitle')}</h2><p>{t('home.cityCopy')}</p><form onSubmit={submit}>
-      <label className="visually-hidden" htmlFor="home-city">{t('home.city')}</label>
-      <input id="home-city" onChange={(event) => { setCity(event.target.value); setError(false) }} placeholder={t('home.cityPlaceholder')} value={city} />
-      <button type="submit">{t('home.searchCity')}</button>
-    </form>{error && <span className="home-city-error" role="alert">{t('home.cityRequired')}</span>}</div>
-    <CarFront aria-hidden="true" className="home-city-car" size={170} strokeWidth={1.1} />
-  </section>
-}
-
 export function HomePage() {
   useTranslation()
   const vehiclesQuery = useVehicles()
@@ -157,6 +128,7 @@ export function HomePage() {
 
   return <div className="home-page">
     <section aria-labelledby="home-hero-title" className="home-hero home-section">
+      <img alt="" aria-hidden="true" className="home-hero__image" fetchPriority="high" src={publicImages.landCruiser} />
       <div className="home-hero__copy"><h1 id="home-hero-title">{t('home.heroTitle')}</h1><p>{t('home.heroSupport')}</p><Link className="home-hero__cta" to="/vehicles">{t('home.viewAllCars')}</Link></div>
       <HeroBookingForm categories={categories} />
     </section>
@@ -169,8 +141,6 @@ export function HomePage() {
       {!vehiclesQuery.isLoading && !vehiclesQuery.isError && featuredVehicles.length === 0 && <EmptyState description={t('home.emptyVehiclesCopy')} title={t('home.emptyVehiclesTitle')} />}
       {!vehiclesQuery.isLoading && !vehiclesQuery.isError && featuredVehicles.length > 0 && <div className="home-vehicle-grid">{featuredVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} />)}</div>}
     </section>
-    <FactsBand />
     {APP_PROMO && <AppPromo />}
-    <CitySearch />
   </div>
 }

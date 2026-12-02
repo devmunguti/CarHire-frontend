@@ -10,7 +10,7 @@ import { useAvailableVehicles, useCreateBooking } from '../../api/queries'
 import type { Booking, DriveMode, QuoteRequest, QuoteResponse, Vehicle } from '../../api/types'
 import { Button, DateTimeRangePicker, Input, PhoneInput, Select, Stepper } from '../../components/ui'
 import { t } from '../../i18n'
-import { formatEat, formatKes, isKenyanPhone, normalisePhone } from '../../lib'
+import { formatEat, formatKes, getVehicleImageUrl, isKenyanPhone, normalisePhone } from '../../lib'
 import { QuoteBuilder, QuoteBreakdown } from './QuoteBuilder'
 import { PaymentStatus } from './PaymentStatus'
 
@@ -32,6 +32,7 @@ const paymentMethodOptions = [
 ] as const
 
 function VehiclePrice({ vehicle, request, onSelect, selected }: { vehicle: Vehicle; request: QuoteRequest; onSelect: () => void; selected: boolean }) {
+  const imageUrl = getVehicleImageUrl(vehicle)
   const [quote, setQuote] = useState<QuoteResponse | null>(null)
   const { mutateAsync } = useMutation({ mutationFn: (payload: QuoteRequest) => apiClient.post<QuoteResponse>('/quotes/calculate', payload) })
   const requestKey = JSON.stringify(request)
@@ -49,7 +50,7 @@ function VehiclePrice({ vehicle, request, onSelect, selected }: { vehicle: Vehic
 
   return (
     <button aria-pressed={selected} className={`vehicle-choice${selected ? ' is-selected' : ''}`} onClick={onSelect} type="button">
-      {vehicle.imageUrl ? <img alt="" className="vehicle-choice__image" loading="lazy" src={vehicle.imageUrl} /> : <span aria-hidden="true" className="vehicle-choice__image vehicle-choice__image--empty"><CarFront size={22} /></span>}
+      {imageUrl ? <img alt="" className="vehicle-choice__image" loading="lazy" src={imageUrl} /> : <span aria-hidden="true" className="vehicle-choice__image vehicle-choice__image--empty"><CarFront size={22} /></span>}
       <span className="vehicle-choice__details"><b>{vehicle.make} {vehicle.model}</b><small>{vehicle.registration} · {vehicle.seats} {t('styleguide.seats')}</small></span>
       <span className="vehicle-choice__price">{quote ? formatKes(quote.pricingSnapshot.totalDueKes) : t('booking.calculating')}</span>
     </button>
