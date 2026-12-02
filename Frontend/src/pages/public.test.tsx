@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { setAccessToken } from '../api/client'
-import { VehicleDetailsPage } from './public'
+import { VehicleDetailsPage, VehiclesPage } from './public'
 
 const vehicle = {
   id: 'vehicle-001',
@@ -37,6 +37,17 @@ function renderPage(path = '/vehicles/vehicle-001') {
   )
 }
 
+function renderVehiclesPage(path = '/vehicles') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes><Route element={<VehiclesPage />} path="/vehicles" /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
 function apiResponse(data: unknown, status = 200) {
   return Response.json({ success: status < 400, data: status < 400 ? data : null, error: status < 400 ? null : { code: 'VEHICLE_UNAVAILABLE', message: 'Unavailable' } }, { status })
 }
@@ -51,6 +62,26 @@ afterEach(() => {
 })
 
 describe('public vehicle details and booking', () => {
+  it('filters vehicle cards by capacity and toggles favorites', async () => {
+    const sedan = { ...vehicle, id: 'vehicle-002', make: 'Toyota', model: 'Corolla', category: 'Sedan', seats: 4, ratePerDay: 6000 }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === '/api/v1/vehicles') return apiResponse({ items: [vehicle, sedan], nextCursor: null })
+      throw new Error(`Unexpected request: ${url.pathname}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderVehiclesPage('/vehicles?pickup=Nairobi')
+
+    expect(await screen.findByRole('heading', { name: 'Popular cars' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: /4 people/i }))
+    expect(screen.queryByRole('heading', { name: 'Toyota RAV4' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'Toyota Corolla' })).toHaveLength(2)
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add Toyota Corolla to favorites' })[0])
+    expect(screen.getAllByRole('button', { name: 'Remove Toyota Corolla from favorites' })).toHaveLength(2)
+    expect(screen.getAllByRole('link', { name: /rent now/i })[0]).toHaveAttribute('href', '/vehicles/vehicle-002?pickup=Nairobi')
+  })
+
   it('lets customers browse the vehicle gallery while keeping booking available', async () => {
     const vehicleWithGallery = {
       ...vehicle,

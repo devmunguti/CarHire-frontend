@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react'
-import { AlertTriangle, ArrowLeft, ArrowRight, CarFront, ChevronLeft, ChevronRight, RotateCcw, Users, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, ArrowUpDown, CalendarDays, CarFront, ChevronLeft, ChevronRight, Clock3, Heart, MapPin, RotateCcw, Search, Settings2, SlidersHorizontal, Users, ZoomIn, ZoomOut } from 'lucide-react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAvailableVehicles, useCreateGuestHold, useVehicle, useVehicles } from '../api/queries'
 import type { GuestHoldRequest, Vehicle, VehicleGalleryView } from '../api/types'
 import { Button, EmptyState, ErrorState, Input, Select, Skeleton } from '../components/ui'
-import { formatKes, getVehicleImageUrl } from '../lib'
+import { formatKes, getVehicleImageUrl, publicImages } from '../lib'
 
 function localDateTime(value: string) {
   if (!value) return ''
@@ -20,20 +20,59 @@ function detailUrl(vehicleId: string, searchParams: URLSearchParams) {
   return `/vehicles/${encodeURIComponent(vehicleId)}${query ? `?${query}` : ''}`
 }
 
-function VehicleCard({ vehicle, searchParams }: { vehicle: Vehicle; searchParams: URLSearchParams }) {
+function rentalDateLabel(value: string) {
+  if (!value) return 'Choose a date'
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Choose a date'
+  return new Intl.DateTimeFormat('en-KE', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+function rentalTimeLabel(value: string) {
+  if (!value) return 'Choose a time'
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Choose a time'
+  return new Intl.DateTimeFormat('en-KE', { hour: '2-digit', minute: '2-digit' }).format(date)
+}
+
+function VehicleCard({
+  vehicle,
+  searchParams,
+  isFavorite,
+  onToggleFavorite,
+}: {
+  vehicle: Vehicle
+  searchParams: URLSearchParams
+  isFavorite: boolean
+  onToggleFavorite: (vehicleId: string) => void
+}) {
   const imageUrl = getVehicleImageUrl(vehicle)
   return <article className="public-vehicle-card">
+    <div className="public-vehicle-card__topline">
+      <div><h3>{vehicle.make} {vehicle.model}</h3><p>{vehicle.category ?? 'Rental vehicle'}</p></div>
+      <button
+        aria-label={`${isFavorite ? 'Remove' : 'Add'} ${vehicle.make} ${vehicle.model} ${isFavorite ? 'from' : 'to'} favorites`}
+        aria-pressed={isFavorite}
+        className={`public-vehicle-card__favorite${isFavorite ? ' public-vehicle-card__favorite--active' : ''}`}
+        onClick={() => onToggleFavorite(vehicle.id)}
+        type="button"
+      ><Heart aria-hidden="true" fill={isFavorite ? 'currentColor' : 'none'} size={18} /></button>
+    </div>
     <Link aria-label={`View ${vehicle.make} ${vehicle.model}`} className="public-vehicle-card__image" to={detailUrl(vehicle.id, searchParams)}>
       {imageUrl ? <img alt={`${vehicle.make} ${vehicle.model}`} loading="lazy" src={imageUrl} /> : <CarFront aria-hidden="true" size={54} />}
     </Link>
     <div className="public-vehicle-card__body">
-      <div className="public-vehicle-card__heading"><div><p>{vehicle.category ?? 'Rental vehicle'}</p><h2>{vehicle.make} {vehicle.model}</h2></div><strong>{formatKes(vehicle.ratePerDay)}<small> / day</small></strong></div>
       <ul className="public-vehicle-card__specs">
-        <li><Users aria-hidden="true" size={15} />{vehicle.seats} seats</li>
-        <li>{vehicle.transmission === 'automatic' ? 'Automatic' : 'Manual'}</li>
-        <li>{vehicle.year}</li>
+        <li><CarFront aria-hidden="true" size={15} />{vehicle.year}</li>
+        <li><Settings2 aria-hidden="true" size={15} />{vehicle.transmission === 'automatic' ? 'Automatic' : 'Manual'}</li>
+        <li><Users aria-hidden="true" size={15} />{vehicle.seats} people</li>
       </ul>
-      <Link className="button button--primary public-vehicle-card__link" to={detailUrl(vehicle.id, searchParams)}>View details <ArrowRight aria-hidden="true" size={16} /></Link>
+      <div className="public-vehicle-card__bottom"><strong>{formatKes(vehicle.ratePerDay)}<small> / day</small></strong>
+        <Link className="button button--primary public-vehicle-card__link" to={detailUrl(vehicle.id, searchParams)}>Rent now <ArrowRight aria-hidden="true" size={15} /></Link>
+      </div>
     </div>
   </article>
 }
@@ -47,35 +86,127 @@ export function VehiclesPage() {
   const source = from && to ? availableQuery : vehiclesQuery
   const vehicles = useMemo(() => source.data ?? [], [source.data])
   const [search, setSearch] = useState('')
-  const category = searchParams.get('category') ?? ''
+  const [selectedCapacityBands, setSelectedCapacityBands] = useState<number[]>([])
+  const [priceCeiling, setPriceCeiling] = useState<number | null>(null)
+  const [visibleCount, setVisibleCount] = useState(9)
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set())
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const selectedCategories = searchParams.getAll('category')
   const categories = [...new Set(vehicles.map((vehicle) => vehicle.category).filter((value): value is string => Boolean(value)))].sort()
-  const filteredVehicles = useMemo(() => vehicles.filter((vehicle) => (
+  const maxPrice = Math.max(0, ...vehicles.map((vehicle) => vehicle.ratePerDay))
+  const activePriceCeiling = Math.min(priceCeiling ?? maxPrice, maxPrice)
+  const filteredVehicles = vehicles.filter((vehicle) => (
     vehicle.status !== 'inactive'
-    && (category === '' || vehicle.category === category)
+    && (selectedCategories.length === 0 || selectedCategories.includes(vehicle.category ?? ''))
+    && (selectedCapacityBands.length === 0 || selectedCapacityBands.some((band) => (
+      band === 8 ? vehicle.seats >= 8 : vehicle.seats > band - 2 && vehicle.seats <= band
+    )))
+    && vehicle.ratePerDay <= activePriceCeiling
     && `${vehicle.make} ${vehicle.model} ${vehicle.category ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())
-  )), [category, search, vehicles])
+  ))
+  const popularVehicles = filteredVehicles.slice(0, 4)
+  const recommendedVehicles = filteredVehicles.slice(0, visibleCount)
 
-  function updateCategory(value: string) {
+  function toggleCategory(value: string) {
     const next = new URLSearchParams(searchParams)
-    if (value) next.set('category', value)
-    else next.delete('category')
+    const categoriesInUrl = new Set(next.getAll('category'))
+    if (categoriesInUrl.has(value)) categoriesInUrl.delete(value)
+    else categoriesInUrl.add(value)
+    next.delete('category')
+    categoriesInUrl.forEach((category) => next.append('category', category))
     setSearchParams(next)
   }
 
+  function toggleCapacity(band: number) {
+    setSelectedCapacityBands((current) => current.includes(band)
+      ? current.filter((value) => value !== band)
+      : [...current, band])
+  }
+
+  function toggleFavorite(vehicleId: string) {
+    setFavoriteIds((current) => {
+      const next = new Set(current)
+      if (next.has(vehicleId)) next.delete(vehicleId)
+      else next.add(vehicleId)
+      return next
+    })
+  }
+
+  function clearFilters() {
+    setSearch('')
+    setSelectedCapacityBands([])
+    setPriceCeiling(null)
+    const next = new URLSearchParams(searchParams)
+    next.delete('category')
+    setSearchParams(next)
+  }
+
+  const renderVehicleCard = (vehicle: Vehicle) => <VehicleCard
+    isFavorite={favoriteIds.has(vehicle.id)}
+    key={vehicle.id}
+    onToggleFavorite={toggleFavorite}
+    searchParams={searchParams}
+    vehicle={vehicle}
+  />
+
   return <main className="public-vehicles page-shell">
     <header className="public-vehicles__header">
-      <div><p className="eyebrow">Explore the fleet</p><h1>Find your next ride</h1><p>Choose a vehicle and continue to a secure guest booking.</p></div>
-      <Link className="button button--secondary" to="/">Back to search</Link>
+      <div><p className="eyebrow">Explore the fleet</p><h1>Find the right car for every journey</h1><p>Compare vehicles and book the one that fits your plans.</p></div>
+      <Link className="button button--secondary" to="/">Edit your search</Link>
     </header>
-    <section aria-label="Filter vehicles" className="public-vehicle-filters">
-      <Input label="Search" onChange={(event) => setSearch(event.target.value)} placeholder="Make, model or category" value={search} />
-      <Select label="Vehicle type" onChange={(event) => updateCategory(event.target.value)} options={[{ value: '', label: 'All types' }, ...categories.map((value) => ({ value, label: value }))]} value={category} />
-      {(from || to) && <p className="public-vehicle-filters__dates">Showing vehicles available for your selected dates.</p>}
+
+    <section aria-label="Car hire offers" className="vehicles-promo">
+      <article className="vehicles-promo__card vehicles-promo__card--primary">
+        <div><p>Find your perfect ride</p><h2>The best way to explore Kenya</h2><span>Comfortable, reliable cars for every journey.</span><a href="#vehicle-results">Browse vehicles</a></div>
+        <img alt="" aria-hidden="true" src={publicImages.landCruiser} />
+      </article>
+      <article className="vehicles-promo__card vehicles-promo__card--secondary">
+        <div><p>Easy booking</p><h2>Great cars, ready when you are</h2><span>Choose your dates and find a car that fits.</span><a href="#vehicle-results">See our fleet</a></div>
+        <img alt="" aria-hidden="true" src={publicImages.g63} />
+      </article>
     </section>
-    {source.isLoading && <div aria-label="Loading vehicles" className="public-vehicle-grid"><Skeleton rows={3} /></div>}
-    {source.isError && <ErrorState onRetry={() => void source.refetch()} retryLabel="Retry" title="Vehicles could not be loaded" />}
-    {!source.isLoading && !source.isError && filteredVehicles.length === 0 && <EmptyState description={from && to ? 'Try another date range or broaden your search.' : 'Try a different search or check back soon.'} title="No vehicles match your search" />}
-    {!source.isLoading && !source.isError && filteredVehicles.length > 0 && <div className="public-vehicle-grid">{filteredVehicles.map((vehicle) => <VehicleCard key={vehicle.id} searchParams={searchParams} vehicle={vehicle} />)}</div>}
+
+    <section aria-label="Your rental dates" className="vehicles-trip-summary">
+      <article><span><i />Pick-up</span>      <div><p><MapPin aria-hidden="true" size={15} />Location</p><strong>{searchParams.get('pickup') || 'Choose a location'}</strong></div><div><p><CalendarDays aria-hidden="true" size={15} />Date</p><strong>{rentalDateLabel(from)}</strong></div><div><p><Clock3 aria-hidden="true" size={15} />Time</p><strong>{rentalTimeLabel(from)}</strong></div></article>
+      <span aria-hidden="true" className="vehicles-trip-summary__swap"><ArrowUpDown size={18} /></span>
+      <article><span><i />Drop-off</span><div><p><MapPin aria-hidden="true" size={15} />Location</p><strong>{searchParams.get('return') || searchParams.get('pickup') || 'Choose a location'}</strong></div><div><p><CalendarDays aria-hidden="true" size={15} />Date</p><strong>{rentalDateLabel(to)}</strong></div><div><p><Clock3 aria-hidden="true" size={15} />Time</p><strong>{rentalTimeLabel(to)}</strong></div></article>
+    </section>
+
+    <div className="vehicles-catalog-toolbar">
+      <label className="vehicles-search"><Search aria-hidden="true" size={18} /><input aria-label="Search vehicles" onChange={(event) => setSearch(event.target.value)} placeholder="Search make, model or type" value={search} /></label>
+      <button aria-expanded={filtersOpen} className="button button--secondary vehicles-filter-toggle" onClick={() => setFiltersOpen((open) => !open)} type="button"><SlidersHorizontal aria-hidden="true" size={17} />Filters</button>
+      <span>{filteredVehicles.length} {filteredVehicles.length === 1 ? 'vehicle' : 'vehicles'}</span>
+    </div>
+
+    <section aria-label="Browse vehicles" className="vehicles-catalog" id="vehicle-results">
+      <aside aria-label="Vehicle filters" className={`vehicles-filter-panel${filtersOpen ? ' vehicles-filter-panel--open' : ''}`}>
+        <div className="vehicles-filter-panel__heading"><h2>Filters</h2><button onClick={clearFilters} type="button">Clear all</button></div>
+        <fieldset><legend>Type</legend>{categories.map((value) => <label className="vehicles-filter-option" key={value}><input checked={selectedCategories.includes(value)} onChange={() => toggleCategory(value)} type="checkbox" /><span>{value}</span><small>{vehicles.filter((vehicle) => vehicle.category === value).length}</small></label>)}</fieldset>
+        <fieldset><legend>Capacity</legend>{[2, 4, 6, 8].map((band) => {
+          const label = band === 8 ? '8 or more people' : `${band} people`
+          const count = vehicles.filter((vehicle) => band === 8 ? vehicle.seats >= 8 : vehicle.seats > band - 2 && vehicle.seats <= band).length
+          return <label className="vehicles-filter-option" key={band}><input checked={selectedCapacityBands.includes(band)} onChange={() => toggleCapacity(band)} type="checkbox" /><span>{label}</span><small>{count}</small></label>
+        })}</fieldset>
+        <fieldset className="vehicles-price-filter"><legend>Price per day</legend><input aria-label="Maximum price per day" max={Math.max(maxPrice, 1)} min={0} onChange={(event) => setPriceCeiling(Number(event.target.value))} step={1000} type="range" value={activePriceCeiling} /><div><span>Max.</span><strong>{formatKes(activePriceCeiling)}</strong></div></fieldset>
+      </aside>
+
+      <div className="vehicles-catalog__results">
+        {source.isLoading && <div aria-label="Loading vehicles" className="public-vehicle-grid"><Skeleton rows={3} /></div>}
+        {source.isError && <ErrorState onRetry={() => void source.refetch()} retryLabel="Retry" title="Vehicles could not be loaded" />}
+        {!source.isLoading && !source.isError && filteredVehicles.length === 0 && <EmptyState description={from && to ? 'Try another date range or broaden your search.' : 'Try a different search or check back soon.'} title="No vehicles match your search" />}
+        {!source.isLoading && !source.isError && filteredVehicles.length > 0 && <>
+          <section aria-labelledby="vehicles-popular-title" className="vehicles-section vehicles-section--popular">
+            <header><div><p className="eyebrow">Customer favourites</p><h2 id="vehicles-popular-title">Popular cars</h2></div><a href="#vehicles-recommendations">View all</a></header>
+            <div className="public-vehicle-grid">{popularVehicles.map(renderVehicleCard)}</div>
+          </section>
+          <section aria-labelledby="vehicles-recommendations-title" className="vehicles-section" id="vehicles-recommendations">
+            <header><div><p className="eyebrow">Picked for you</p><h2 id="vehicles-recommendations-title">Recommended cars</h2></div></header>
+            <div className="public-vehicle-grid">{recommendedVehicles.map(renderVehicleCard)}</div>
+            {filteredVehicles.length > visibleCount && <div className="vehicles-show-more"><button className="button button--primary" onClick={() => setVisibleCount((count) => count + 9)} type="button">Show more cars</button><span>{filteredVehicles.length} cars</span></div>}
+          </section>
+        </>}
+      </div>
+    </section>
   </main>
 }
 
